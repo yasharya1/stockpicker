@@ -99,4 +99,97 @@ def compute_momentum_features(
     return features
 
 
-# Placeholder for other feature categories (will be added in Steps 6-8)
+def compute_valuation_features(
+    fundamentals: Dict,
+    sector_medians: Optional[Dict] = None,
+) -> Dict[str, float]:
+    """
+    Compute valuation features from fundamental data.
+
+    Args:
+        fundamentals: Dictionary with fundamental metrics for a ticker
+        sector_medians: Optional dict with sector median values for relative metrics
+
+    Returns:
+        Dictionary of valuation features
+    """
+    features = {}
+
+    # Basic valuation ratios
+    features["valuation_pe_trailing"] = fundamentals.get("trailing_pe")
+    features["valuation_pe_forward"] = fundamentals.get("forward_pe")
+    features["valuation_pb"] = fundamentals.get("price_to_book")
+    features["valuation_ps"] = fundamentals.get("price_to_sales")
+    features["valuation_peg"] = fundamentals.get("peg_ratio")
+
+    # EV-based metrics
+    ev = fundamentals.get("enterprise_value")
+    ebitda = fundamentals.get("ebitda")
+    market_cap = fundamentals.get("market_cap")
+
+    if ev and ebitda and ebitda > 0:
+        features["valuation_ev_ebitda"] = ev / ebitda
+    else:
+        features["valuation_ev_ebitda"] = None
+
+    if ev and market_cap and market_cap > 0:
+        features["valuation_ev_mc_ratio"] = ev / market_cap
+    else:
+        features["valuation_ev_mc_ratio"] = None
+
+    # FCF yield
+    fcf = fundamentals.get("free_cash_flow")
+    if fcf and market_cap and market_cap > 0:
+        features["valuation_fcf_yield"] = fcf / market_cap
+    else:
+        features["valuation_fcf_yield"] = None
+
+    # Sector-relative metrics
+    if sector_medians:
+        sector = fundamentals.get("sector")
+        if sector and sector in sector_medians:
+            sector_pe = sector_medians[sector].get("trailing_pe")
+            stock_pe = fundamentals.get("trailing_pe")
+
+            if sector_pe and stock_pe and sector_pe > 0:
+                features["valuation_pe_vs_sector"] = stock_pe / sector_pe - 1
+            else:
+                features["valuation_pe_vs_sector"] = None
+        else:
+            features["valuation_pe_vs_sector"] = None
+    else:
+        features["valuation_pe_vs_sector"] = None
+
+    return features
+
+
+def compute_growth_features(fundamentals: Dict, price_history: Optional[pd.DataFrame] = None) -> Dict[str, float]:
+    """
+    Compute growth-related features.
+
+    Args:
+        fundamentals: Dictionary with fundamental metrics for a ticker
+        price_history: Optional DataFrame with historical prices for computing historical growth
+
+    Returns:
+        Dictionary of growth features
+    """
+    features = {}
+
+    # Growth rates from fundamentals
+    features["growth_revenue"] = fundamentals.get("revenue_growth")
+    features["growth_earnings"] = fundamentals.get("earnings_growth")
+
+    # Margin metrics (current level - trends require historical data)
+    features["growth_gross_margin"] = fundamentals.get("gross_margin")
+    features["growth_operating_margin"] = fundamentals.get("operating_margin")
+    features["growth_profit_margin"] = fundamentals.get("profit_margin")
+
+    # For MVP, we can't compute margin trends without historical fundamentals
+    # This would be added with proper historical data
+    features["growth_margin_trend"] = None
+
+    return features
+
+
+# Placeholder for quality and DCF features (will be added in Steps 7-8)
