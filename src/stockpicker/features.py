@@ -369,3 +369,84 @@ def compute_all_features(
     all_features["sector"] = fundamentals.get("sector")
 
     return pd.Series(all_features)
+
+
+def compute_labels(
+    ticker: str,
+    current_date: str,
+    price_data: pd.DataFrame,
+    benchmark_prices: pd.Series,
+    forward_months: int = 12,
+    outperformance_threshold: float = 0.05,
+) -> Dict[str, float]:
+    """
+    Compute forward-looking labels for model training.
+
+    Args:
+        ticker: Ticker symbol
+        current_date: Date to compute labels from
+        price_data: Multi-ticker price DataFrame
+        benchmark_prices: Benchmark price series
+        forward_months: Number of months to look ahead (default 12)
+        outperformance_threshold: Threshold for binary classification (default 5%)
+
+    Returns:
+        Dictionary with label values:
+        - future_return: Stock return over forward period
+        - benchmark_return: Benchmark return over same period
+        - excess_return: Difference (stock - benchmark)
+        - outperformed: Binary (1 if excess_return > threshold, else 0)
+    """
+    labels = {
+        "future_return": None,
+        "benchmark_return": None,
+        "excess_return": None,
+        "outperformed": None,
+    }
+
+    # Get stock prices
+    ticker_prices = get_ticker_prices(ticker, price_data)
+
+    if ticker_prices.empty:
+        logger.warning(f"No price data for {ticker}")
+        return labels
+
+    # Filter to get current date and forward period
+    current_date_dt = pd.to_datetime(current_date)
+    ticker_prices = ticker_prices[ticker_prices.index >= current_date_dt]
+
+    if ticker_prices.empty:
+        return labels
+
+    # Approximate forward date (forward_months * 21 trading days)
+    forward_days = forward_months * 21
+
+    if len(ticker_prices) <= forward_days:
+        # Not enough future data
+        return labels
+
+    # Get prices
+    current_price = ticker_prices["Close"].iloc[0]
+    future_price = ticker_prices["Close"].iloc[forward_days]
+
+    # Calculate stock return
+    stock_return = (future_price / current_price) - 1
+    labels["future_return"] = stock_return
+
+    # Calculate benchmark return
+    benchmark_aligned = benchmark_prices[benchmark_prices.index >= current_date_dt]
+
+    if len(benchmark_aligned) > forward_days:
+        bench_current = benchmark_aligned.iloc[0]
+        bench_future = benchmark_aligned.iloc[forward_days]
+        bench_return = (bench_future / bench_current) - 1
+        labels["benchmark_return"] = bench_return
+
+        # Calculate excess return
+        excess = stock_return - bench_return
+        labels["excess_return"] = excess
+
+        # Binary label
+        labels["outperformed"] = 1 if excess > outperformance_threshold else 0
+
+    return labels
