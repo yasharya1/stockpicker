@@ -234,4 +234,138 @@ def compute_quality_features(fundamentals: Dict, price_history: Optional[pd.Data
     return features
 
 
-# Placeholder for DCF features (will be added in Step 8)
+def compute_dcf_features(
+    fundamentals: Dict,
+    current_price: Optional[float] = None,
+) -> Dict[str, float]:
+    """
+    Compute simplified DCF valuation features.
+
+    Simplified model:
+    - Use FCF as starting point
+    - Project 5 years with growth rate
+    - Terminal value with perpetual growth
+    - Discount at WACC
+
+    Args:
+        fundamentals: Dictionary with fundamental metrics
+        current_price: Current stock price
+
+    Returns:
+        Dictionary of DCF features
+    """
+    features = {}
+
+    fcf = fundamentals.get("free_cash_flow")
+    shares = fundamentals.get("shares_outstanding")
+    revenue_growth = fundamentals.get("revenue_growth")
+
+    if not fcf or not shares or shares == 0:
+        features["dcf_intrinsic_value_per_share"] = None
+        features["dcf_upside_pct"] = None
+        features["dcf_value_tier"] = None
+        return features
+
+    # Estimate growth rate (use revenue growth if available, else conservative 5%)
+    if revenue_growth and revenue_growth > -0.5:  # Sanity check
+        growth_rate = min(revenue_growth, 0.25)  # Cap at 25% for reasonableness
+    else:
+        growth_rate = 0.05  # Default 5%
+
+    # Project FCF for DCF_PROJECTION_YEARS
+    projected_fcf = []
+    current_fcf = fcf
+
+    for year in range(DCF_PROJECTION_YEARS):
+        current_fcf = current_fcf * (1 + growth_rate)
+        projected_fcf.append(current_fcf)
+
+    # Calculate terminal value
+    terminal_fcf = projected_fcf[-1] * (1 + DCF_TERMINAL_GROWTH)
+    terminal_value = terminal_fcf / (DCF_WACC - DCF_TERMINAL_GROWTH)
+
+    # Discount cash flows to present value
+    pv_fcf = sum([cf / ((1 + DCF_WACC) ** (i + 1)) for i, cf in enumerate(projected_fcf)])
+    pv_terminal = terminal_value / ((1 + DCF_WACC) ** DCF_PROJECTION_YEARS)
+
+    # Total enterprise value
+    enterprise_value = pv_fcf + pv_terminal
+
+    # Intrinsic value per share (simplified - not accounting for debt/cash)
+    intrinsic_value_per_share = enterprise_value / shares
+
+    features["dcf_intrinsic_value_per_share"] = intrinsic_value_per_share
+
+    # Upside percentage
+    if current_price and current_price > 0:
+        upside_pct = (intrinsic_value_per_share / current_price) - 1
+        features["dcf_upside_pct"] = upside_pct
+
+        # Value tier classification
+        if upside_pct > 0.50:  # >50% upside
+            features["dcf_value_tier"] = 4  # Deep value
+        elif upside_pct > 0.20:  # 20-50% upside
+            features["dcf_value_tier"] = 3  # Value
+        elif upside_pct > -0.10:  # -10% to 20% upside
+            features["dcf_value_tier"] = 2  # Fair
+        else:  # <-10% (overvalued)
+            features["dcf_value_tier"] = 1  # Expensive
+    else:
+        features["dcf_upside_pct"] = None
+        features["dcf_value_tier"] = None
+
+    return features
+
+
+def compute_all_features(
+    ticker: str,
+    price_data: pd.DataFrame,
+    fundamentals: Dict,
+    benchmark_prices: Optional[pd.Series] = None,
+    sector_medians: Optional[Dict] = None,
+    as_of_date: Optional[str] = None,
+) -> pd.Series:
+    """
+    Compute all features for a ticker.
+
+    Args:
+        ticker: Ticker symbol
+        price_data: Multi-ticker price DataFrame
+        fundamentals: Fundamental data dictionary for ticker
+        benchmark_prices: Benchmark price series
+        sector_medians: Sector median values
+        as_of_date: Compute features as of this date
+
+    Returns:
+        Series with all features
+    """
+    all_features = {}
+
+    # Get current price
+    ticker_prices = get_ticker_prices(ticker, price_data)
+    if as_of_date and not ticker_prices.empty:
+        ticker_prices = ticker_prices[ticker_prices.index <= as_of_date]
+
+    current_price = ticker_prices["Close"].iloc[-1] if not ticker_prices.empty else None
+
+    # Compute each feature category
+    momentum = compute_momentum_features(ticker, price_data, benchmark_prices, as_of_date)
+    valuation = compute_valuation_features(fundamentals, sector_medians)
+    growth = compute_growth_features(fundamentals, ticker_prices)
+    quality = compute_quality_features(fundamentals, ticker_prices)
+    dcf = compute_dcf_features(fundamentals, current_price)
+
+    # Combine all features
+    all_features.update(momentum)
+    all_features.update(valuation)
+    all_features.update(growth)
+    all_features.update(quality)
+    all_features.update(dcf)
+
+    # Add meta features
+    all_features["ticker"] = ticker
+    all_features["current_price"] = current_price
+    all_features["market_cap"] = fundamentals.get("market_cap")
+    all_features["sector"] = fundamentals.get("sector")
+
+    return pd.Series(all_features)
