@@ -259,4 +259,130 @@ def run_experiment(
     }
 
 
-# Output generation functions will be added in Step 13
+def generate_outputs(experiment_results: Dict, output_dir: Optional[Path] = None):
+    """
+    Generate output files from experiment results.
+
+    Outputs:
+    - rankings_{model}.csv - All stocks ranked by score
+    - top_picks_{model}.csv - Top N picks with features
+    - feature_importance_{model}.csv - Feature importance
+    - evaluation_metrics.json - Model performance metrics
+    - peer_comparison.xlsx - Excel with top picks comparison
+
+    Args:
+        experiment_results: Results dictionary from run_experiment()
+        output_dir: Directory for outputs (defaults to output_dir from results)
+    """
+    from .config import TOP_N_PICKS, FEATURE_IMPORTANCE_TOP_N
+
+    output_dir = output_dir or experiment_results["output_dir"]
+    output_dir = Path(output_dir)
+
+    predictions_df = experiment_results["predictions"]
+    feature_importance = experiment_results["feature_importance"]
+    metrics = experiment_results["results"]
+    trained_models = experiment_results["models"]
+
+    # Get model names from predictions columns
+    model_names = [col.replace("_score", "") for col in predictions_df.columns if col.endswith("_score")]
+
+    logger.info(f"Generating outputs for {len(model_names)} models...")
+
+    # 1. Save rankings for each model
+    for model_name in model_names:
+        score_col = f"{model_name}_score"
+
+        if score_col not in predictions_df.columns:
+            continue
+
+        # Sort by score
+        ranked = predictions_df.sort_values(score_col, ascending=False).copy()
+        ranked["rank"] = range(1, len(ranked) + 1)
+
+        # Save full rankings
+        rankings_file = output_dir / f"rankings_{model_name}.csv"
+        ranked.to_csv(rankings_file, index=False)
+        logger.info(f"Saved rankings to {rankings_file}")
+
+        # Save top picks with all columns
+        top_picks = ranked.head(TOP_N_PICKS)
+        top_picks_file = output_dir / f"top_picks_{model_name}.csv"
+        top_picks.to_csv(top_picks_file, index=False)
+        logger.info(f"Saved top {TOP_N_PICKS} picks to {top_picks_file}")
+
+    # 2. Save feature importance for each model
+    for model_name, importance in feature_importance.items():
+        importance_file = output_dir / f"feature_importance_{model_name}.csv"
+
+        importance_df = importance.head(FEATURE_IMPORTANCE_TOP_N).to_frame("importance")
+        importance_df.to_csv(importance_file)
+        logger.info(f"Saved feature importance to {importance_file}")
+
+    # 3. Save evaluation metrics as JSON
+    metrics_file = output_dir / "evaluation_metrics.json"
+
+    with open(metrics_file, "w") as f:
+        json.dump(metrics, f, indent=2)
+
+    logger.info(f"Saved evaluation metrics to {metrics_file}")
+
+    # 4. Create peer comparison Excel file
+    try:
+        # Get top picks from best model (use first model as default)
+        best_model = model_names[0]
+        score_col = f"{best_model}_score"
+
+        top_stocks = predictions_df.nlargest(5, score_col)
+
+        # Create Excel writer
+        excel_file = output_dir / "peer_comparison_top5.xlsx"
+
+        with pd.ExcelWriter(excel_file, engine="openpyxl") as writer:
+            # Main comparison sheet
+            top_stocks.to_excel(writer, sheet_name="Top Picks", index=False)
+
+            # Feature importance sheet
+            if best_model in feature_importance:
+                importance_df = feature_importance[best_model].head(20).to_frame("importance")
+                importance_df.to_excel(writer, sheet_name="Feature Importance")
+
+            # Metrics sheet
+            metrics_df = pd.DataFrame(metrics).T
+            metrics_df.to_excel(writer, sheet_name="Model Metrics")
+
+        logger.info(f"Saved peer comparison to {excel_file}")
+
+    except Exception as e:
+        logger.error(f"Error creating Excel file: {e}")
+
+    # 5. Create summary report
+    summary_file = output_dir / "summary_report.txt"
+
+    with open(summary_file, "w") as f:
+        f.write("Stock Picker Experiment Summary\n")
+        f.write("=" * 50 + "\n\n")
+        f.write(f"Run date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+        f.write(f"Universe size: {len(predictions_df)} stocks\n")
+        f.write(f"Models trained: {', '.join(model_names)}\n\n")
+
+        f.write("Model Performance:\n")
+        f.write("-" * 50 + "\n")
+        for model_name, model_metrics in metrics.items():
+            f.write(f"\n{model_name}:\n")
+            for metric, value in model_metrics.items():
+                f.write(f"  {metric}: {value:.4f}\n")
+
+        f.write("\n" + "=" * 50 + "\n")
+        f.write(f"\nTop {TOP_N_PICKS} Picks ({model_names[0]}):\n")
+        f.write("-" * 50 + "\n")
+
+        score_col = f"{model_names[0]}_score"
+        top = predictions_df.nlargest(TOP_N_PICKS, score_col)[["ticker", score_col, "sector"]]
+
+        for idx, row in top.iterrows():
+            f.write(f"{row['ticker']:6s} - Score: {row[score_col]:.4f} - Sector: {row['sector']}\n")
+
+    logger.info(f"Saved summary report to {summary_file}")
+    logger.info(f"All outputs saved to {output_dir}")
+
