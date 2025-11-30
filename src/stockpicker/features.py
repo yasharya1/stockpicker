@@ -192,4 +192,46 @@ def compute_growth_features(fundamentals: Dict, price_history: Optional[pd.DataF
     return features
 
 
-# Placeholder for quality and DCF features (will be added in Steps 7-8)
+def compute_quality_features(fundamentals: Dict, price_history: Optional[pd.DataFrame] = None) -> Dict[str, float]:
+    """
+    Compute quality and risk features.
+
+    Args:
+        fundamentals: Dictionary with fundamental metrics for a ticker
+        price_history: Optional DataFrame with historical prices
+
+    Returns:
+        Dictionary of quality features
+    """
+    features = {}
+
+    # Profitability metrics
+    features["quality_roe"] = fundamentals.get("return_on_equity")
+    features["quality_roa"] = fundamentals.get("return_on_assets")
+
+    # Calculate ROIC approximation
+    # ROIC ≈ EBITDA * (1 - tax_rate) / (Debt + Equity)
+    # Simplified: use ROE as proxy for now (proper ROIC requires more data)
+    roe = fundamentals.get("return_on_equity")
+    features["quality_roic_proxy"] = roe  # Simplified for MVP
+
+    # Leverage and liquidity
+    features["quality_debt_to_equity"] = fundamentals.get("debt_to_equity")
+    features["quality_current_ratio"] = fundamentals.get("current_ratio")
+    features["quality_quick_ratio"] = fundamentals.get("quick_ratio")
+
+    # Risk metrics
+    features["quality_beta"] = fundamentals.get("beta")
+
+    # Earnings stability/volatility
+    # For MVP, we can't compute this without historical quarterly data
+    # Would require historical EPS data
+    features["quality_earnings_volatility"] = None
+
+    # Dividend yield (quality indicator for some strategies)
+    features["quality_dividend_yield"] = fundamentals.get("dividend_yield")
+
+    return features
+
+
+# Placeholder for DCF features (will be added in Step 8)
