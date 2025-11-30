@@ -177,9 +177,12 @@ class StockModel:
 
                 return pd.Series(importance, index=self.feature_names).sort_values(ascending=False)
 
-        # For tree-based models (will be added in next step)
-        # if hasattr(self.model, "feature_importances_"):
-        #     return pd.Series(self.model.feature_importances_, index=self.feature_names)
+        # For tree-based models
+        if hasattr(self.model, "feature_importances_"):
+            return pd.Series(
+                self.model.feature_importances_,
+                index=self.feature_names
+            ).sort_values(ascending=False)
 
         raise ValueError(f"Feature importance not available for {self.model_type}")
 
