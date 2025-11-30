@@ -63,11 +63,28 @@ class StockModel:
                 raise ValueError("Ridge regression only supports regression")
             self.model = Ridge(**config)
 
+        elif self.model_type == "xgboost":
+            if self.task == "classification":
+                self.model = xgb.XGBClassifier(**config)
+            else:
+                self.model = xgb.XGBRegressor(**config)
+
+        elif self.model_type == "lightgbm":
+            if self.task == "classification":
+                self.model = lgb.LGBMClassifier(**config)
+            else:
+                self.model = lgb.LGBMRegressor(**config)
+
+        elif self.model_type == "rf":
+            if self.task == "classification":
+                config_rf = {k: v for k, v in config.items() if k != "eval_metric"}
+                self.model = RandomForestClassifier(**config_rf)
+            else:
+                config_rf = {k: v for k, v in config.items() if k != "eval_metric"}
+                self.model = RandomForestRegressor(**config_rf)
+
         else:
-            raise ValueError(
-                f"Model type '{self.model_type}' not yet implemented in baseline models. "
-                "Use 'logistic' or 'ridge' for now."
-            )
+            raise ValueError(f"Unknown model type: {self.model_type}")
 
     def train(self, X_train: pd.DataFrame, y_train: pd.Series) -> None:
         """
