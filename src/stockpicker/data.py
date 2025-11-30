@@ -247,4 +247,155 @@ def load_universe(universe_name: str) -> List[str]:
         return [t.strip() for t in universe_name.split(",")]
 
 
-# Next part: fundamentals fetching (will be added in Step 4)
+def fetch_fundamentals(ticker: str, use_cache: bool = True) -> Dict:
+    """
+    Fetch fundamental data for a single ticker.
+
+    Args:
+        ticker: Ticker symbol
+        use_cache: Whether to use cached data (expires after 24 hours)
+
+    Returns:
+        Dictionary with fundamental metrics
+    """
+    cache_key = f"fundamentals_{ticker}"
+    cache_path = _get_cache_path(cache_key, cache_type="json")
+
+    # Check cache age (expire after 24 hours)
+    if use_cache and cache_path.exists():
+        cache_age = datetime.now() - datetime.fromtimestamp(cache_path.stat().st_mtime)
+        if cache_age < timedelta(hours=24):
+            logger.debug(f"Loading fundamentals for {ticker} from cache")
+            with open(cache_path, "r") as f:
+                return json.load(f)
+
+    # Fetch fresh data
+    logger.info(f"Fetching fundamentals for {ticker}")
+
+    try:
+        stock = yf.Ticker(ticker)
+        info = stock.info
+
+        # Extract key metrics (handle missing data gracefully)
+        fundamentals = {
+            "ticker": ticker,
+            "fetched_at": datetime.now().isoformat(),
+            # Valuation metrics
+            "market_cap": info.get("marketCap"),
+            "enterprise_value": info.get("enterpriseValue"),
+            "trailing_pe": info.get("trailingPE"),
+            "forward_pe": info.get("forwardPE"),
+            "price_to_book": info.get("priceToBook"),
+            "price_to_sales": info.get("priceToSalesTrailing12Months"),
+            "peg_ratio": info.get("pegRatio"),
+            # Growth metrics
+            "revenue_growth": info.get("revenueGrowth"),
+            "earnings_growth": info.get("earningsGrowth"),
+            # Quality/Risk metrics
+            "return_on_equity": info.get("returnOnEquity"),
+            "return_on_assets": info.get("returnOnAssets"),
+            "debt_to_equity": info.get("debtToEquity"),
+            "current_ratio": info.get("currentRatio"),
+            "quick_ratio": info.get("quickRatio"),
+            # Profitability
+            "gross_margin": info.get("grossMargins"),
+            "operating_margin": info.get("operatingMargins"),
+            "profit_margin": info.get("profitMargins"),
+            "ebitda": info.get("ebitda"),
+            # Cash flow
+            "free_cash_flow": info.get("freeCashflow"),
+            "operating_cash_flow": info.get("operatingCashflow"),
+            # Other
+            "beta": info.get("beta"),
+            "dividend_yield": info.get("dividendYield"),
+            "shares_outstanding": info.get("sharesOutstanding"),
+            "sector": info.get("sector"),
+            "industry": info.get("industry"),
+        }
+
+        # Cache the result
+        with open(cache_path, "w") as f:
+            json.dump(fundamentals, f, indent=2)
+
+        return fundamentals
+
+    except Exception as e:
+        logger.error(f"Error fetching fundamentals for {ticker}: {e}")
+        # Return empty dict with ticker
+        return {"ticker": ticker, "error": str(e)}
+
+
+def fetch_all_fundamentals(
+    tickers: List[str],
+    use_cache: bool = True,
+) -> pd.DataFrame:
+    """
+    Fetch fundamentals for multiple tickers.
+
+    Args:
+        tickers: List of ticker symbols
+        use_cache: Whether to use cached data
+
+    Returns:
+        DataFrame with tickers as index and fundamental metrics as columns
+    """
+    fundamentals_list = []
+
+    for ticker in tickers:
+        try:
+            fund = fetch_fundamentals(ticker, use_cache)
+            fundamentals_list.append(fund)
+        except Exception as e:
+            logger.warning(f"Skipping {ticker} due to error: {e}")
+            continue
+
+    df = pd.DataFrame(fundamentals_list)
+
+    if not df.empty and "ticker" in df.columns:
+        df = df.set_index("ticker")
+
+    return df
+
+
+def get_historical_fundamentals(
+    tickers: List[str],
+    dates: Optional[List[str]] = None,
+    use_cache: bool = True,
+) -> pd.DataFrame:
+    """
+    Get historical fundamentals for tickers at specific dates.
+
+    NOTE: For MVP, this uses CURRENT fundamentals as a proxy for historical.
+    This is a simplification - in production, you'd want historical fundamental data.
+
+    Args:
+        tickers: List of ticker symbols
+        dates: List of dates (for MVP, ignored - uses current data)
+        use_cache: Whether to use cached data
+
+    Returns:
+        DataFrame with (ticker, date) MultiIndex and fundamental metrics
+    """
+    logger.warning(
+        "Using current fundamentals as proxy for historical data (MVP simplification)"
+    )
+
+    # Fetch current fundamentals
+    current_funds = fetch_all_fundamentals(tickers, use_cache)
+
+    if dates is None:
+        # Return as-is with today's date
+        current_funds["date"] = datetime.now().date()
+        current_funds = current_funds.reset_index().set_index(["ticker", "date"])
+    else:
+        # Replicate for each date (MVP approximation)
+        dfs = []
+        for date in dates:
+            df = current_funds.copy()
+            df["date"] = pd.to_datetime(date).date()
+            df = df.reset_index().set_index(["ticker", "date"])
+            dfs.append(df)
+
+        current_funds = pd.concat(dfs)
+
+    return current_funds
