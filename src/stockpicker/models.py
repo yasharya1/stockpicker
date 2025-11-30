@@ -228,4 +228,3 @@ class StockModel:
         return metrics
 
 
-# Placeholder for tree-based models (will be added in Step 11)
