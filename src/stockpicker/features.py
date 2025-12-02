@@ -58,8 +58,10 @@ def compute_momentum_features(
     if prices.empty:
         return features
 
-    # Use close prices
+    # Use close prices - ensure it's a Series
     close_prices = prices["Close"]
+    if isinstance(close_prices, pd.DataFrame):
+        close_prices = close_prices.squeeze()  # Convert single-column DataFrame to Series
 
     # Calculate returns over different windows
     returns = calculate_returns(close_prices, windows=RETURN_WINDOWS)
