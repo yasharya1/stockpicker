@@ -109,6 +109,7 @@ def run_experiment(
                 benchmark_prices=benchmark_prices,
                 as_of_date=end_date,
             )
+            features["ticker"] = ticker
 
             feature_list.append(features)
 
@@ -142,6 +143,10 @@ def run_experiment(
 
     # Step 3: Compute labels for training
     logger.info("Computing labels for model training...")
+
+    # Check if we have any features
+    if features_df.empty:
+        raise ValueError("No features computed for any stocks. Check data availability and feature computation.")
 
     # For training, we need to compute labels from historical points
     # For MVP, we'll use train_test_split_date as our training cutoff
