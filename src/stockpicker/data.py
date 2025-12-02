@@ -126,6 +126,11 @@ def fetch_benchmark_data(
 
     # Extract close prices and return as Series
     close_prices = df.xs(benchmark, level="Ticker")["Close"]
+
+    # Ensure it's a Series (handle case where it might be a single-column DataFrame)
+    if isinstance(close_prices, pd.DataFrame):
+        close_prices = close_prices.squeeze()
+
     return close_prices
 
 
